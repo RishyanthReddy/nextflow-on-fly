@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nextflow on Fly — System architecture</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: #eceaf1;
+    color: #201c31;
+    font: 18px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  figure { margin: 0; overflow-x: auto; }
+  .diagram { position: relative; width: 1440px; height: 780px; margin-inline: auto; background: #f9f8fc; }
+  .diagram > header { position: absolute; top: 26px; left: 38px; }
+  h1, h2, h3, p { margin: 0; }
+  h1 { margin-bottom: 4px; font-size: 34px; letter-spacing: -.035em; }
+  .subtitle { color: #524964; font-size: 17px; }
+  .boundary {
+    position: absolute;
+    top: 120px;
+    height: 585px;
+    border: 1px solid #d4cede;
+    border-radius: 14px;
+    background: #fcfbfe;
+  }
+  .boundary > h2 { margin: 18px 23px; font-size: 18px; }
+  .clients { left: 38px; width: 248px; }
+  .sprite { left: 326px; width: 565px; background: #f0ebfa; border-color: #cfc3e8; }
+  .services { left: 1115px; width: 285px; }
+  .node {
+    position: absolute;
+    z-index: 1;
+    display: grid;
+    align-content: center;
+    gap: 3px;
+    height: 78px;
+    padding: 10px 16px;
+    border: 1px solid #aaa1b8;
+    border-radius: 9px;
+    background: #fff;
+  }
+  .node h3 { font-size: 18px; line-height: 1.18; }
+  .node p { color: #554a68; font-size: 14px; }
+  .node.private { border-color: #907cba; }
+  .node.storage { background: #f6f1ff; border-color: #a89bc7; }
+  .node.public { border-color: #59968c; background: #f0faf7; }
+  .node.gateway { border-color: #917abf; background: #eee6fb; }
+  .operator, .viewer { left: 23px; width: 200px; }
+  .runner, .worker, .demo { left: 46px; width: 208px; }
+  .database, .cache { left: 338px; width: 190px; }
+  .service { left: 25px; width: 233px; }
+  .operator, .runner, .database { top: 147px; }
+  .worker, .cache { top: 317px; }
+  .viewer, .demo, .research { top: 486px; }
+  .sandbase { top: 99px; }
+  .pinecone { top: 215px; }
+  .box { top: 331px; }
+  .gateway { top: 264px; left: 925px; width: 158px; height: 86px; }
+  .wires { position: absolute; inset: 0; pointer-events: none; }
+  .legend {
+    position: absolute;
+    display: flex;
+    gap: 24px;
+    top: 731px;
+    left: 39px;
+    color: #493e5d;
+    font-size: 14px;
+  }
+  .legend span::before {
+    display: inline-block;
+    width: 24px;
+    margin: 0 8px 4px 0;
+    border-top: 2px solid var(--line);
+    content: "";
+  }
+  .legend .operator-legend { --line: #4c4261; }
+  .legend .connector-legend { --line: #6d41b1; }
+  .legend .public-legend { --line: #257b6f; }
+  .legend .research-legend { --line: #6d41b1; }
+  .legend .research-legend::before { border-top-style: dashed; }
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+</style>
+</head>
+<body>
+<figure aria-labelledby="title" aria-describedby="description">
+  <div class="diagram">
+    <header>
+      <h1 id="title">Nextflow on Fly</h1>
+      <p class="subtitle">System architecture</p>
+    </header>
+
+    <section class="boundary clients" aria-labelledby="clients">
+      <h2 id="clients">Clients</h2>
+      <div class="node operator private"><h3>Operator dashboard / CLI</h3><p>Start and review runs</p></div>
+      <div class="node viewer public"><h3>Public demo viewer</h3><p>Open the recorded demo</p></div>
+    </section>
+
+    <section class="boundary sprite" aria-labelledby="sprite">
+      <h2 id="sprite">Fly Sprite</h2>
+      <div class="node runner private"><h3>Authenticated runner</h3><p>Plan, verify, and dispatch</p></div>
+      <div class="node database storage"><h3>SQLite job state</h3><p>Plans, events, and fixes</p></div>
+      <div class="node worker private"><h3>Nextflow worker</h3><p>Run or resume a workflow</p></div>
+      <div class="node cache storage"><h3>Work cache and reports</h3><p>Persistent files on Fly</p></div>
+      <div class="node demo public"><h3>Read-only demo</h3><p>Reviewed public assets</p></div>
+    </section>
+
+    <div class="node gateway"><h3>Fly connector gateway</h3></div>
+
+    <section class="boundary services" aria-labelledby="services">
+      <h2 id="services">External services</h2>
+      <div class="node service sandbase"><h3>SandBase</h3><p>HY4 Flash and TypeSafe Jev</p></div>
+      <div class="node service pinecone"><h3>Pinecone</h3><p>Find a similar incident</p></div>
+      <div class="node service box"><h3>Box</h3><p>Save lab reports</p></div>
+      <div class="node service research"><h3>OpenResearch</h3><p>Find papers for QC warnings</p></div>
+    </section>
+
+    <canvas class="wires" width="1440" height="780" aria-hidden="true"></canvas>
+
+    <div class="legend" aria-hidden="true">
+      <span class="operator-legend">Authenticated path</span>
+      <span class="public-legend">Public demo</span>
+      <span class="connector-legend">Fly connector</span>
+      <span class="research-legend">Independent research integration</span>
+    </div>
+  </div>
+
+  <figcaption id="description" class="sr-only">
+    The operator dashboard and CLI call the authenticated runner on a Fly Sprite. The runner stores job
+    state in SQLite and delegates analysis to Nextflow, which uses a persistent work cache and writes reports.
+    The runner uses the Fly connector gateway to reach SandBase, Pinecone, and Box. It calls OpenResearch
+    separately. An anonymous visitor can view the read-only demo.
+  </figcaption>
+</figure>
+<script>
+  const canvas = document.querySelector(".wires");
+  const ctx = canvas.getContext("2d");
+  const colors = { private: "#4c4261", public: "#257b6f", connector: "#6d41b1" };
+
+  function draw(points, color, { arrow = true, dashed = false } = {}) {
+    ctx.beginPath();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 2.5;
+    ctx.lineJoin = "round";
+    ctx.setLineDash(dashed ? [7, 5] : []);
+    for (const [index, [x, y]] of points.entries()) {
+      if (index === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (!arrow) return;
+    const [x, y] = points.at(-1);
+    const [previousX, previousY] = points.at(-2);
+    const theta = Math.atan2(y - previousY, x - previousX);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x - 11 * Math.cos(theta - .42), y - 11 * Math.sin(theta - .42));
+    ctx.lineTo(x - 11 * Math.cos(theta + .42), y - 11 * Math.sin(theta + .42));
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  draw([[262, 307], [373, 307]], colors.private);
+  draw([[581, 307], [665, 307]], colors.private);
+  draw([[477, 346], [477, 438]], colors.private);
+  draw([[581, 477], [665, 477]], colors.private);
+  draw([[262, 646], [373, 646]], colors.public);
+
+  draw([[477, 268], [477, 205], [1004, 205], [1004, 264]], colors.connector);
+  draw([[1083, 307], [1100, 307]], colors.connector, { arrow: false });
+  draw([[1100, 259], [1100, 491]], colors.connector, { arrow: false });
+  for (const y of [259, 375, 491]) draw([[1100, y], [1141, y]], colors.connector);
+  draw([[548, 268], [548, 230], [873, 230], [873, 646], [1141, 646]], colors.connector, { dashed: true });
+</script>
+</body>
+</html>

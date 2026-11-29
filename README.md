@@ -8,6 +8,8 @@ I built this so I could start a biology analysis, close my laptop, and go to bed
 
 [![Architecture diagram showing the public and authenticated clients, the Fly Sprite runner and storage, and external services](docs/architecture.png)](docs/architecture.png)
 
+[Editable HTML source](docs/architecture.html)
+
 <details>
 <summary>View the recovery flow as a Mermaid diagram</summary>
 
