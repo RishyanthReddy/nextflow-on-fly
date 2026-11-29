@@ -7,18 +7,16 @@ I built this so I could start a biology analysis, close my laptop, and go to bed
 ## How it works
 
 ```mermaid
-flowchart LR
-    User["Browser or CLI"] --> Runner["Fly Sprite<br/>Runner"]
-    Runner --> Nextflow["Nextflow<br/>Run or resume"] --> Report["Results + MultiQC"]
-    Report --> Box["Box"]
-
-    HY4["HY4 Flash<br/>via SandBase"] <-->|"Plan and review"| Runner
-    Memory["SQLite<br/>State and saved fixes"] <-->|"Read and save"| Runner
-    Runner -->|"Missing file"| Pinecone["Pinecone<br/>Find a prior case"]
-    Pinecone --> Jev["TypeSafe Jev<br/>Assess the fix"]
-    Jev -->|"Runner verifies and restores"| Nextflow
-    Report -->|"QC warning"| Research["OpenResearch"]
-    Research -->|"Add citation"| Box
+flowchart TD
+    Runner["Fly Sprite runner<br/>Start a job from the browser or CLI"]
+    Runner <-->|"Plans and reviews"| HY4["HY4 Flash<br/>via SandBase"]
+    Runner <-->|"Saves and recalls"| State["SQLite<br/>Job state and verified fixes"]
+    Runner --> Workflow["Nextflow<br/>Run or resume"]
+    Runner -->|"Missing file"| Recovery["Pinecone finds a match<br/>TypeSafe Jev assesses the fix"]
+    Recovery -->|"Runner verifies and restores"| Workflow
+    Workflow --> Report["MultiQC and analysis results"]
+    Report -->|"Explain a warning"| Research["OpenResearch"]
+    Report -->|"Save run files"| Box["Box"]
 ```
 
 HY4 Flash chooses among the included workflows and reviews QC findings. Nextflow runs the analysis. The runner validates the model's decisions and only rebuilds the known airway sample sheet after Pinecone and Jev support the fix and the staged inputs pass verification. The saved lesson informs a later plan through the runner's SQLite state.
