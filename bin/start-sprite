@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+runtime="$PWD/.tools/runtime"
+state="${QC_STATE_DIR:-$PWD/.app-state}"
+umask 077
+mkdir -p "$state"
+
+if [[ -z "${QC_APP_TOKEN:-}" ]]; then
+    QC_APP_TOKEN="$(< "$state/access-token")"
+fi
+if [[ -z "${QC_MODEL_BASE_URL:-}" && -f "$state/model-base-url" ]]; then
+    QC_MODEL_BASE_URL="$(< "$state/model-base-url")"
+    export QC_MODEL_BASE_URL
+fi
+if [[ -z "${QC_DECISIONS_URL:-}" && -s "$state/decisions-url" ]]; then
+    QC_DECISIONS_URL="$(< "$state/decisions-url")"
+    export QC_DECISIONS_URL
+fi
+if [[ -z "${QC_BOX_GATEWAY_URL:-}" && -s "$state/box-gateway-url" ]]; then
+    export QC_BOX_GATEWAY_URL="$(< "$state/box-gateway-url")"
+fi
+if [[ -z "${QC_BOX_FOLDER_ID:-}" && -s "$state/box-folder-id" ]]; then
+    export QC_BOX_FOLDER_ID="$(< "$state/box-folder-id")"
+fi
+if [[ -z "${QC_OPENRESEARCH_BIN:-}" && -s "$state/openresearch-bin" ]]; then
+    QC_OPENRESEARCH_BIN="$(< "$state/openresearch-bin")"
+    export QC_OPENRESEARCH_BIN
+fi
+if [[ -z "${QC_PINECONE_RERANK_URL:-}" && -s "$state/pinecone-rerank-url" ]]; then
+    export QC_PINECONE_RERANK_URL="$(< "$state/pinecone-rerank-url")"
+fi
+if [[ -z "${QC_DEMO_DIR:-}" && -s "$state/demo-directory" ]]; then
+    QC_DEMO_DIR="$(< "$state/demo-directory")"
+    export QC_DEMO_DIR
+fi
+export QC_APP_TOKEN
+export QC_SPRITE_TASK_SOCKET="${QC_SPRITE_TASK_SOCKET:-/.sprite/api.sock}"
+export NXF_DISABLE_CHECK_LATEST=true
+export PATH="$runtime:$runtime/FastQC:$runtime/venv/bin:$PATH"
+if [[ -n "${QC_AIRWAY_DATA:-}" ]]; then
+    export PATH="$PWD/.tools/airway-salmon/bin:$PWD/.tools/airway-r/bin:$PATH"
+fi
+exec "$runtime/venv/bin/python" app.py --host 0.0.0.0 --port 8080 --state "$state"

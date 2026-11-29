@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FKBP51 · Hand control</title>
+  <link rel="stylesheet" href="vendor/molstar.css">
+  <link rel="stylesheet" href="gesture.css">
+  <script defer src="vendor/molstar.js"></script>
+  <script type="module" src="gesture.js"></script>
+</head>
+<body>
+  <main>
+    <header><h1>Explore FKBP51</h1><button id="camera" disabled>Enable hand control</button></header>
+    <div class="view-controls">
+      <button class="structure" data-entry="1KT0" disabled>FKBP51 · 1KT0</button>
+      <button class="structure" data-entry="8FFW" disabled>Full complex · 8FFW</button>
+      <div class="pick-level" role="group" aria-label="Selection level">
+        <button type="button" data-level="residue" aria-pressed="true" disabled>Select residue</button>
+        <button type="button" data-level="chain" aria-pressed="false" disabled>Select chain</button>
+      </div>
+      <div class="zoom-controls" role="group" aria-label="Zoom">
+        <button id="zoom-out" type="button" aria-label="Zoom out" disabled>−</button>
+        <button id="zoom-in" type="button" aria-label="Zoom in" disabled>+</button>
+      </div>
+    </div>
+    <div id="scene" aria-label="Interactive molecular view">
+      <div id="viewer"></div>
+      <div id="hand-cursor" aria-hidden="true" hidden></div>
+      <video id="preview" autoplay muted playsinline hidden aria-label="Local webcam preview"></video>
+    </div>
+    <section id="selection" aria-label="Inspected structure" hidden>
+      <p id="selection-details" aria-live="polite"></p>
+      <div class="selection-actions">
+        <button id="clear-selection" type="button">Reset view</button>
+      </div>
+    </section>
+    <p id="status" role="status">Loading the published structure…</p>
+    <p class="gesture-help"><strong>Select</strong> by pointing and holding. <strong>See nearby atoms</strong> by pinching and holding still. <strong>Rotate</strong> by pinching and moving one hand. <strong>Zoom</strong> by pinching with both hands and spreading or closing them.</p>
+  </main>
+</body>
+</html>

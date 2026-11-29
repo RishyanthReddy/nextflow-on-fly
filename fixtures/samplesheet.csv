@@ -1,0 +1,3 @@
+sample,read1,read2
+WT_REP1,reads/SRR6357070_1.fastq.gz,reads/SRR6357070_2.fastq.gz
+WT_REP2,reads/SRR6357072_1.fastq.gz,reads/SRR6357072_2.fastq.gz

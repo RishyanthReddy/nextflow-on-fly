@@ -1,0 +1,602 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nextflow Runner</title>
+<style>
+:root{color-scheme:light;font:16px/1.55 system-ui,sans-serif;color:#202923;background:#f4f6f1}
+*{box-sizing:border-box}body{margin:0}main{width:min(100% - 2rem,48rem);margin:clamp(2rem,8vw,6rem) auto}
+h1{font-size:clamp(2rem,8vw,4rem);letter-spacing:-.065em;line-height:1;margin:0}h2{font-size:1.15rem}
+p{color:#435149}button,a,select{font:inherit}button{background:#174d36;color:white;border:0;padding:.65rem 1rem;border-radius:.45rem;cursor:pointer}
+select{display:block;max-width:100%;margin:.25rem 0 .75rem;padding:.5rem}
+textarea{display:block;width:100%;max-width:36rem;margin:.25rem 0 .75rem;padding:.5rem;font:inherit}
+button:disabled{opacity:.55}section{margin-block:1.25rem;background:white;border:1px solid #d8ded5;border-radius:.65rem;padding:1.25rem}
+article{padding:.75rem 0;border-top:1px solid #d8ded5}a{color:#174d36}code{overflow-wrap:anywhere}
+small{color:#435149}ul{padding-left:1.25rem}#error{color:#a32922}
+.recovery-graph{padding:1rem;margin-block:1rem;border:1px solid #ccd9cd;border-radius:.6rem;background:#f7f9f4}
+.recovery-graph h2,.recovery-graph h3{margin:0}
+.recovery-graph p{margin:.35rem 0 .7rem}
+.recovery-network{border-radius:.65rem;background:#142322;color:#e4f3ef;overflow:hidden;margin-block:.8rem}
+.recovery-map{width:100%;display:block;aspect-ratio:650/330;background-image:radial-gradient(#7faaa42e 1px,transparent 1px);background-size:18px 18px}
+.recovery-link path{fill:none;stroke:#6e8e88;stroke-width:1.7}
+.recovery-link text{fill:#b6cbc7;font-size:11px;font-weight:600;paint-order:stroke;stroke:#142322;stroke-width:5;stroke-linejoin:round}
+.recovery-link[data-active="true"] path{stroke:#a4ead2;stroke-width:2.4}
+.recovery-link[data-active="true"] text{fill:#e3fff5}
+.recovery-link[data-pending="true"] path{stroke-dasharray:4 4}
+.recovery-node{cursor:pointer;color:var(--node-color)}
+.recovery-node circle{fill:#1a302d;stroke:currentColor;stroke-width:2}
+.recovery-node text{fill:#ecf7f4;font-size:14px;font-weight:750;pointer-events:none}
+.recovery-node:hover circle,.recovery-node[aria-pressed="true"] circle,.recovery-node:focus-visible circle{stroke-width:3;fill:#294742}
+.recovery-node[aria-pressed="true"] .recovery-halo,.recovery-node:focus-visible .recovery-halo{opacity:.45}
+.recovery-node .recovery-halo{fill:none;opacity:0;stroke-width:1}
+.recovery-inspector{border-top:1px solid #49645f;padding:.85rem 1rem;min-height:8rem}
+.recovery-inspector h3{font-size:1rem;color:#f0fbf6}
+.recovery-inspector p{color:#bfd1ce}
+.recovery-inspector a{color:#a4ead2}
+.recovery-edges{padding-left:1.2rem;margin:.5rem 0;color:#c6ded7;font-size:.875rem}
+.recovery-graph .recovery-route{border-left:3px solid #638e76;padding:.5rem .75rem;background:#eaf1e8;margin-bottom:0}
+@media(max-width:40rem){.recovery-map{aspect-ratio:340/360}}
+
+
+.flow{display:grid;gap:1rem;position:relative}
+.flow-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:.55rem}
+.flow-step{position:relative;display:grid;align-content:start;gap:.15rem;padding:.6rem .8rem;border-radius:.4rem;background:#f4f6f1}
+.flow-edges{position:absolute;inset:0;width:100%;height:100%;color:#75867c;pointer-events:none}
+@media (max-width:34rem){.flow{gap:.55rem}.flow-edges{display:none}}
+.flow-step[data-state="active"]{background:#e2f0fa;color:#163f59}
+.flow-step[data-state="done"]{background:#e3efe6;color:#174d36}
+.flow-step[data-state="failed"]{background:#f9e9e7;color:#842820}
+</style>
+</head>
+<body>
+<main>
+<h1>Nextflow Runner</h1>
+<label for="workflow">Workflow</label>
+<select id="workflow">
+  <option value="qc">Yeast read QC</option>
+</select>
+<div id="goal-field" hidden>
+  <label for="goal">Goal for HY4 Flash</label>
+  <textarea id="goal" rows="2" maxlength="500" placeholder="Compare treated and untreated cells and summarize the read quality."></textarea>
+</div>
+<button id="start">Start run</button>
+<p id="error" role="alert"></p>
+<section id="current" hidden></section>
+<section><h2>Run history</h2><div id="history"></div></section>
+</main>
+<script>
+const el = (id) => document.getElementById(id);
+let selected = new URLSearchParams(location.search).get("job");
+let savingToBox = null;
+const recoveryLookups = new Map();
+let renderedJob = "";
+let graphResize;
+const labels = {queued:"Queued", running:"Running", succeeded:"Complete", failed:"Failed", interrupted:"Interrupted"};
+const workflowLabels = {qc:"Yeast read QC", airway:"Airway RNA-seq", auto:"Choose from a goal"};
+const node = (tag, text) => {
+  const item = document.createElement(tag);
+  item.textContent = text;
+  return item;
+};
+async function api(path, method, payload = {}) {
+  const result = await fetch(path, method ? {method, headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)} : {});
+  const response = await result.json();
+  if (!result.ok) throw new Error(response.error);
+  return response;
+}
+function showFlow(job) {
+  const {tasks = {}, events = []} = job.progress ?? {};
+  const flow = node("div", "");
+  flow.className = "flow";
+  const edges = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  edges.classList.add("flow-edges");
+  edges.setAttribute("aria-hidden", "true");
+  flow.append(edges);
+  const connections = [];
+  const tile = (title, detail, state, upstream) => {
+    const step = node("div", "");
+    step.className = "flow-step";
+    step.dataset.state = state;
+    step.append(node("strong", title), node("span", detail));
+    if (upstream) step.append(node("small", upstream));
+    return step;
+  };
+  const connect = (from, to) => connections.push([from, to]);
+  const row = (...tiles) => {
+    const band = node("div", "");
+    band.className = "flow-row";
+    band.append(...tiles);
+    flow.append(band);
+  };
+  const taskStep = (title, name, expected, upstream) => {
+    const states = Object.entries(tasks).filter(([key]) => key === name || key.startsWith(`${name} (`)).map(([,state]) => state);
+    const cached = states.filter((state) => state === "cached").length;
+    const done = states.filter((state) => state === "completed").length + cached;
+    const failed = states.some((state) => state === "failed" || state === "aborted");
+    const submitted = states.filter((state) => state === "submitted" || state === "running").length;
+    const parts = [`${done}/${expected} complete`];
+    if (cached) parts.push(`${cached} cached`);
+    if (failed) parts.push("failed");
+    if (submitted && job.status === "running") parts.push(`${submitted} submitted`);
+    const state = failed ? "failed" : done === expected ? "done" : submitted && job.status === "running" ? "active" : "waiting";
+    return tile(title, parts.join(" · "), state, upstream);
+  };
+  const retries = events.filter((event) => event.startsWith("hold-retry-")).length;
+  const holding = events.includes("hold-acquired");
+  const launched = holding || Object.keys(tasks).length > 0;
+  const recovered = job.history?.some((event) => event.kind === "worker_recovered" && event.attempt === job.attempt);
+  const startup = recovered ? "Recovered after worker restart" : launched ? holding ? "Fly hold acquired" : "Workflow started"
+    : job.status === "running" && retries ? "Retrying Fly task hold" : labels[job.status];
+  const retryText = retries ? ` · ${retries} automatic hold ${retries === 1 ? "retry" : "retries"}` : "";
+  const start = tile("Start job", `Attempt ${job.attempt} · ${startup}${retryText}`, launched ? "done" : job.status === "running" ? "active" : "waiting");
+  row(start);
+  let planned = start;
+  if (job.goal) {
+    const planning = events.includes("planning-started") && job.status === "running";
+    const strategy = {yeast_quality_control:"Yeast read QC", quality_control:"Airway QC and mapping", paired_differential_expression:"Airway QC and paired differential expression"}[job.plan?.strategy];
+    planned = tile("HY4 plan", strategy ?? (planning ? "Choosing a workflow" : job.status === "failed" ? "Plan unavailable" : "Pending"),
+             job.plan ? "done" : planning ? "active" : job.status === "failed" ? "failed" : "waiting",
+             job.plan ? `${job.plan.model} · ${job.plan.reason}` : job.goal);
+    row(planned);
+    connect(start, planned);
+  }
+  if (job.workflow === "auto") return drawEdges();
+  const airway = job.workflow === "airway";
+  const fastqc = taskStep("FastQC", "FASTQC", airway ? 8 : 2, "Paired reads");
+  const index = taskStep("Salmon index", "SALMON_INDEX", 1, "GENCODE transcriptome");
+  const salmon = taskStep("Salmon quantification", "SALMON", 8, "Paired reads + Salmon index");
+  const multiqc = taskStep("MultiQC", "MULTIQC", 1, "FastQC + Salmon");
+  const firstSteps = node("div", "");
+  firstSteps.className = "flow-row";
+  const qcColumn = node("div", "");
+  qcColumn.append(fastqc);
+  const salmonColumn = node("div", "");
+  salmonColumn.className = "flow";
+  salmonColumn.append(index, salmon);
+  firstSteps.append(qcColumn);
+  if (airway) firstSteps.append(salmonColumn);
+  flow.append(firstSteps);
+  connect(planned, fastqc);
+  connect(fastqc, multiqc);
+  if (airway) {
+    connect(planned, index);
+    connect(index, salmon);
+    connect(salmon, multiqc);
+  }
+  const reports = [multiqc];
+  if (airway && job.plan?.strategy !== "quality_control") {
+    const differential = taskStep("Differential expression", "DIFFERENTIAL_EXPRESSION", 1, "Salmon + paired sample design");
+    reports.push(differential);
+    connect(salmon, differential);
+  }
+  row(...reports);
+  const reviewStatus = job.review?.status;
+  const researching = events.includes("literature-started") && job.status === "running";
+  const reviewing = !researching && events.includes("review-started") && job.status === "running";
+  const reviewText = {complete:"Validated", rejected:"Response failed validation", unavailable:"Request unavailable", disabled:"Disabled"}[reviewStatus];
+  const retriedReview = events.includes("review-retrying");
+  const reviewProgress = retriedReview ? "Retrying in smaller batches" : "Reviewing";
+  const completedReview = retriedReview && reviewStatus === "complete" ? "Validated after automatic retry" : reviewText;
+  const review = tile("Model QC review", completedReview ?? (reviewing ? reviewProgress : researching ? "Review step finished" : "Pending"),
+           reviewStatus === "complete" || researching ? "done" : ["rejected", "unavailable"].includes(reviewStatus) ? "failed" : reviewing ? "active" : "waiting",
+           job.review?.model ?? "MultiQC findings");
+  row(review);
+  connect(multiqc, review);
+  if (job.autonomous) {
+    const outcomes = {complete:"Citation retrieved", unavailable:"Lookup unavailable", no_supported_flag:"No matching QC flag", disabled:"Disabled"};
+    const result = job.literature?.status;
+    const literature = tile("OpenResearch", outcomes[result] ?? (researching ? "Retrieving a PubMed citation" : "Pending"),
+      result === "complete" ? "done" : result === "unavailable" ? "failed" : researching ? "active" : "waiting",
+      "Literature linked to a FastQC flag");
+    row(literature);
+    connect(review, literature);
+  }
+  return drawEdges();
+
+  function drawEdges() {
+    requestAnimationFrame(() => {
+      if (!flow.isConnected) return;
+      const bounds = flow.getBoundingClientRect();
+      for (const [from, to] of connections) {
+        const a = from.getBoundingClientRect();
+        const b = to.getBoundingClientRect();
+        const x1 = a.left + a.width / 2 - bounds.left;
+        const x2 = b.left + b.width / 2 - bounds.left;
+        const y1 = a.bottom - bounds.top;
+        const y2 = b.top - bounds.top;
+        const mid = (y1 + y2) / 2;
+        const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        line.setAttribute("d", `M ${x1} ${y1} V ${mid} H ${x2} V ${y2}`);
+        line.setAttribute("stroke", "currentColor");
+        line.setAttribute("fill", "none");
+        edges.append(line);
+      }
+    });
+    return flow;
+  }
+}
+function renderRecoveryNetwork(observations, judgment, state, hasIncident, hasReport, hasExport) {
+  const network = node("div", "");
+  network.className = "recovery-network";
+  const svg = (name, attrs = {}) => {
+    const element = document.createElementNS("http://www.w3.org/2000/svg", name);
+    for (const [key, value] of Object.entries(attrs)) element.setAttribute(key, value);
+    return element;
+  };
+  const canvas = svg("svg", {class:"recovery-map", role:"group", "aria-label":"Recovery graph. Select a node to inspect its evidence."});
+  const inspector = node("div", "");
+  inspector.className = "recovery-inspector";
+  inspector.setAttribute("aria-live", "polite");
+  network.append(canvas, inspector);
+
+  const links = [
+    {from:"fly", to:"jev", label:"What failed"},
+    {from:"pinecone", to:"jev", label:"Past fix", pending:!hasIncident},
+    {from:"fly", to:"report", label:hasReport ? "Run completed" : "When finished", pending:!hasReport},
+    {from:"report", to:"box", label:hasExport ? "Exported" : "On save", pending:!hasExport},
+    {from:"fly", to:"pinecone", label:"Find a past fix", pending:!hasIncident},
+  ];
+  const layouts = {
+    wide: {
+      width:650, height:330, radius:38,
+      coordinates:{fly:[87,166],pinecone:[270,69],jev:[472,93],report:[329,249],box:[557,249]},
+      labels:[[283,150],[373,59],[205,223],[445,235],[157,105]],
+    },
+    narrow: {
+      width:340, height:360, radius:34,
+      coordinates:{fly:[63,68],pinecone:[273,68],jev:[170,166],report:[63,279],box:[273,279]},
+      labels:[[104,117],[235,117],[78,219],[166,266],[169,57]],
+    },
+  };
+  let buttons = [];
+  let paths = [];
+  const select = key => {
+    state.selectedNode = key;
+    const selected = observations[key];
+    const detail = [node("h3", selected.title), node("p", selected.detail)];
+    if (selected.href) {
+      const anchor = node("a", selected.link);
+      anchor.href = selected.href;
+      detail.push(anchor);
+    }
+    if (key === "jev" && judgment?.same_failure !== undefined) {
+      const list = node("ul", "");
+      list.className = "recovery-edges";
+      list.append(node("li", `Same kind of failure? ${Math.round(judgment.same_failure * 100)}% yes (Noul)`),
+        node("li", `Support for the past fix · ${judgment.fix_support.toFixed(2)} out of ${judgment.support_max} (Score)`),
+        node("li", `Jev suggests ${judgment.next_step === "prior_fix" ? "checking the past fix" : "looking at the run logs first"} (Choice)`));
+      detail.push(list);
+    }
+    inspector.replaceChildren(...detail);
+    for (const [id, button] of buttons) button.setAttribute("aria-pressed", String(id === key));
+    for (const [edge, path] of paths) path.dataset.active = String(edge.from === key || edge.to === key);
+  };
+
+  const draw = ({width, height, radius, coordinates, labels: edgeLabels}) => {
+    canvas.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    const defs = svg("defs");
+    const marker = svg("marker", {id:"recovery-arrow", viewBox:"0 0 10 10", refX:9, refY:5,
+      markerWidth:6, markerHeight:6, orient:"auto"});
+    marker.append(svg("path", {d:"M0 1L9 5L0 9Z", fill:"context-stroke"}));
+    defs.append(marker);
+    paths = links.map((edge, position) => {
+      const [ax, ay] = coordinates[edge.from];
+      const [bx, by] = coordinates[edge.to];
+      const distance = Math.hypot(bx - ax, by - ay);
+      const dx = (bx - ax) / distance;
+      const dy = (by - ay) / distance;
+      const group = svg("g", {class:"recovery-link", "data-pending":String(Boolean(edge.pending))});
+      const d = `M${ax + radius * dx},${ay + radius * dy} L${bx - (radius+3) * dx},${by - (radius+3) * dy}`;
+      const [x, y] = edgeLabels[position];
+      const text = svg("text", {x,y,"text-anchor":dx === 0 ? "start" : "middle"});
+      text.textContent = edge.label;
+      group.append(svg("path", {d, "marker-end":"url(#recovery-arrow)"}), text);
+      return [edge, group];
+    });
+    buttons = Object.entries(observations).map(([id, data]) => {
+      const [x,y] = coordinates[id];
+      const group = svg("g", {class:"recovery-node", transform:`translate(${x},${y})`,
+        role:"button", tabindex:0, "aria-label":data.label, style:`--node-color:${data.color}`});
+      const label = svg("text", {x:0,y:5,"text-anchor":"middle"});
+      label.textContent = data.label;
+      group.append(svg("circle", {r:radius+5, class:"recovery-halo"}), svg("circle", {r:radius}), label);
+      group.addEventListener("click", () => select(id));
+      group.addEventListener("keydown", event => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          select(id);
+        }
+      });
+      return [id, group];
+    });
+    canvas.replaceChildren(defs, ...paths.map(([,edge]) => edge), ...buttons.map(([,button]) => button));
+    select(state.selectedNode ?? "jev");
+  };
+
+  let layout;
+  graphResize = new ResizeObserver(([entry]) => {
+    const next = entry.contentRect.width < 535 ? "narrow" : "wide";
+    if (layout === next) return;
+    layout = next;
+    canvas.style.aspectRatio = `${layouts[next].width} / ${layouts[next].height}`;
+    draw(layouts[next]);
+  });
+  graphResize.observe(network);
+  return network;
+}
+function showRecoveryGraph(job) {
+  const wrapper = node("div", "");
+  wrapper.className = "recovery-graph";
+  wrapper.append(node("h2", "Recovery graph"));
+  const key = `${job.id}:${job.attempt}:${job.status}`;
+  const state = recoveryLookups.get(key);
+  const graph = state?.graph;
+  if (!graph) {
+    wrapper.append(node("p", job.status === "succeeded"
+      ? "See how this run recovered and where its results were saved."
+      : "See what went wrong and what worked on a similar run."));
+    const button = node("button", state?.loading ? "Checking this run…"
+      : job.status === "succeeded" ? "Replay recovery" : "Explore recovery");
+    button.disabled = Boolean(state?.loading);
+    button.addEventListener("click", async () => {
+      recoveryLookups.set(key, {loading: true});
+      button.disabled = true;
+      button.textContent = "Checking this run…";
+      try {
+        recoveryLookups.set(key, {graph: await api(job.recovery_graph_url, "POST")});
+      } catch (error) {
+        recoveryLookups.set(key, {error: error.message});
+      }
+      if (selected === job.id) {
+        try { await refresh(); }
+        catch (error) { el("error").textContent = error.message; }
+      }
+    });
+    wrapper.append(button);
+    if (state?.error) wrapper.append(node("p", state.error));
+    return wrapper;
+  }
+
+  const replay = graph.mode === "replay";
+  const judgment = graph.assessment;
+  const saved = job.box_files;
+  const failure = judgment?.failure_class ?? job.diagnosis?.choice;
+  const failureTitle = {
+    transient_infrastructure: "Temporary system issue",
+    input_fix: "Input problem",
+    runtime_dependency: "Missing or broken software",
+    insufficient_evidence: "Cause unclear",
+  }[failure];
+  const observations = {
+    fly: {
+      label: "Fly", color: "#74d8b5", title: replay ? "Run recovered" : labels[job.status],
+      detail: replay ? `Attempt ${job.attempt} finished after ${graph.storage_replay ? "the storage interruption" : "a recorded recovery"}.`
+        : graph.evidence[0] ?? "No specific symptom was recorded.",
+    },
+    pinecone: {
+      label: "Pinecone", color: "#c8b6f5", title: graph.incident?.title ?? "No similar failure found",
+      detail: graph.incident?.fix ?? (graph.unavailable.includes("pinecone") ? "Pinecone couldn’t search past runs." : "Pinecone didn’t find a past fix for this symptom."),
+      href: graph.incident?.href, link: graph.incident?.source,
+    },
+    jev: {
+      label: "Jev", color: "#f4cc83", title: failureTitle ?? "No diagnosis yet",
+      detail: judgment ? (graph.incident ? "Jev compared this failure with the similar run Pinecone found."
+        : "Jev checked what was recorded for this run.")
+        : job.diagnosis ? "Jev recorded this diagnosis during the run." : "The run log may have more clues.",
+    },
+    report: {
+      label: "Report", color: "#94c6b6", title: job.report_url ? "MultiQC report ready" : "Report pending",
+      detail: job.report_url ? "Nextflow produced a report for this run." : "The report becomes available when the run finishes.",
+      href: job.report_url, link: "Open MultiQC report",
+    },
+    box: {
+      label: "Box", color: "#93bef6", title: saved ? "Saved to lab folder" : "Waiting to save to Box",
+      detail: saved ? `${Object.keys(saved).length} files saved from this run.`
+        : job.box_export_url ? "Use Save to Box for this report."
+          : job.status === "succeeded" ? "Lab export is unavailable." : "A completed Fly report is required.",
+      href: saved?.report, link: "Open saved report",
+    },
+  };
+  wrapper.append(node("p", replay ? "This run is complete. Jev reviewed the evidence for this replay."
+    : "This run needs attention. Here’s what to check."));
+  wrapper.append(renderRecoveryNetwork(observations, judgment, state, Boolean(graph.incident), Boolean(job.report_url), Boolean(saved)));
+  let action = graph.prerequisite ?? (graph.action === "prior_fix"
+    ? "Check whether the past fix fits this run."
+    : "Start by checking this run’s logs.");
+  if (replay) {
+    action = "The run picked up where it left off and produced a report.";
+    if (graph.storage_replay) action = "The retry picked up eight finished tasks and ran to completion.";
+    if (job.history?.some(event => event.kind === "inputs_restored")) {
+      action = "Fly rebuilt the missing sample sheet, verified the staged files, and finished the report.";
+    }
+  }
+  const outcome = node("p", action);
+  outcome.className = "recovery-route";
+  wrapper.append(outcome);
+  return wrapper;
+}
+function show(job) {
+  const lookup = recoveryLookups.get(`${job.id}:${job.attempt}:${job.status}`);
+  const signature = JSON.stringify([job, savingToBox, lookup?.loading, lookup?.graph, lookup?.error]);
+  if (signature === renderedJob) return;
+  renderedJob = signature;
+  graphResize?.disconnect();
+  const panel = el("current");
+  panel.hidden = false;
+  const id = node("code", job.id);
+  panel.replaceChildren(node("h2", `${workflowLabels[job.workflow ?? "qc"]} · ${labels[job.status]}`), id);
+  if (job.error) panel.append(node("p", job.error));
+  if (job.plan?.recovery_memory) {
+    const memory = node("p", "HY4 planned to check the input files first, based on an earlier recovery. ");
+    const source = node("a", "See the earlier run");
+    source.href = job.plan.recovery_memory.href;
+    memory.append(source);
+    panel.append(memory);
+  }
+  if (job.diagnosis && !job.autonomous) {
+    const diagnosis = job.diagnosis;
+    panel.append(node("p", `Jev diagnosis · ${diagnosis.choice.replaceAll("_", " ")} · ${Math.round(diagnosis.confidence * 100)}% confidence`));
+  }
+  if (job.recovery_graph_url) panel.append(showRecoveryGraph(job));
+  if (job.workflow === "airway" || job.autonomous) panel.append(node("h2", "Workflow progress"), showFlow(job));
+  if (job.history?.length) {
+    const history = node("ol", "");
+    const milestones = {
+      plan_saved: "HY4 saved the workflow plan",
+      recovery_memory_used: "HY4 used a lesson from an earlier recovery",
+      input_recovery_started: "Checking how to restore the missing sample sheet",
+      inputs_restored: "Fly rebuilt the sample sheet from verified files",
+      inputs_checked: "Fly checked the staged input files",
+      resume_requested: "Operator requested resume",
+      worker_recovered: "Fly worker restarted and requeued the job",
+      hold_recovered: "Fly task hold was lost and the runner requeued the job",
+      report_ready: "Nextflow report ready",
+    };
+    for (const event of job.history) {
+      const detail = event.kind === "failure_classified"
+        ? `Jev diagnosed ${event.detail.choice.replaceAll("_", " ")} · ${Math.round(event.detail.confidence * 100)}% confidence`
+        : milestones[event.kind];
+      if (detail) history.append(node("li", `Attempt ${event.attempt} · ${detail}`));
+    }
+    panel.append(node("h2", "Recovery timeline"), history);
+  }
+  if (job.report_url) {
+    const report = node("a", "Open MultiQC report");
+    report.href = job.report_url;
+    const line = node("p", "");
+    line.append(report);
+    panel.append(line);
+  }
+  if (job.artifacts) {
+    const links = node("ul", "");
+    for (const [name, label] of Object.entries({counts:"Gene count matrix", effects:"Differential-expression results", pca:"PCA plot"})) {
+      const link = node("a", label);
+      link.href = job.artifacts[name];
+      const item = node("li", "");
+      item.append(link);
+      links.append(item);
+    }
+    panel.append(links);
+  }
+  if (job.box_export_url) {
+    panel.append(node("h2", "Lab folder"));
+    if (job.box_files) {
+      const links = node("ul", "");
+      const labels = {report:"MultiQC report", summary:"Run summary", counts:"Gene counts", effects:"Differential expression", pca:"PCA plot"};
+      for (const [key, url] of Object.entries(job.box_files)) {
+        const link = node("a", labels[key] ?? key);
+        link.href = url;
+        const item = node("li", "");
+        item.append(link);
+        links.append(item);
+      }
+      panel.append(node("p", "Saved to Box."), links);
+    } else {
+      const saving = savingToBox === job.id;
+      const button = node("button", saving ? "Saving to Box…" : "Save to Box");
+      button.disabled = saving;
+      button.addEventListener("click", async () => {
+        savingToBox = job.id;
+        button.textContent = "Saving to Box…";
+        try {
+          await submit(button, job.box_export_url);
+        } finally {
+          savingToBox = null;
+          if (button.isConnected) button.textContent = "Save to Box";
+        }
+      });
+      panel.append(button);
+    }
+  }
+  if (job.facts) {
+    const review = job.review;
+    const findings = review?.findings;
+    panel.append(node("h2", findings ? "Reviewed findings" : "FastQC flags"));
+    const items = node("ul", "");
+    const checks = findings ?? Object.entries(job.facts).flatMap(([read_id, fact]) =>
+      Object.entries(fact.flags).map(([check, status]) => ({read_id, check, status})));
+    for (const {read_id, check, status} of checks) {
+      items.append(node("li", `${read_id} · ${check.replaceAll("_", " ")} · ${status}`));
+    }
+    if (checks.length) panel.append(items);
+    else panel.append(node("p", "No flagged checks."));
+    if (review?.usage) {
+      panel.append(node("small", `${review.model} · ${review.usage.prompt_tokens ?? "–"} input tokens · ${review.usage.completion_tokens ?? "–"} output tokens`));
+    }
+  }
+  if (job.literature?.status === "complete") {
+    const {finding, citation, explanation} = job.literature;
+    const source = node("a", citation.title);
+    source.href = `https://pubmed.ncbi.nlm.nih.gov/${encodeURIComponent(citation.pmid)}/`;
+    const reference = node("p", "");
+    reference.append(source);
+    panel.append(node("h2", "OpenResearch QC note"),
+      node("p", `${finding.read_id} · ${finding.check.replaceAll("_", " ")} · ${finding.status} · ${finding.total_sequences.toLocaleString()} reads`),
+      node("p", explanation), reference);
+  }
+  if (job.can_resume) {
+    const button = node("button", "Resume run");
+    button.addEventListener("click", () => submit(button, `/api/jobs/${job.id}/resume`));
+    panel.append(button);
+  } else if (["failed", "interrupted"].includes(job.status)) {
+    panel.append(node("p", "Resume limit reached."));
+  }
+}
+async function refresh() {
+  const requested = selected;
+  const [history, current] = await Promise.all([api("/api/jobs"), requested ? api(`/api/jobs/${requested}`) : null]);
+  if (requested !== selected) return;
+  if (current) show(current);
+  el("history").replaceChildren(...history.map((job) => {
+    const row = node("article", "");
+    const link = node("a", `${workflowLabels[job.workflow ?? "qc"]} · ${labels[job.status]} · ${job.id.slice(0, 10)}`);
+    link.href = `?job=${job.id}`;
+    row.append(link, node("small", ` · ${new Date(job.created_at).toLocaleString()}`));
+    return row;
+  }));
+  if (!history.length) el("history").append(node("p", "No runs yet."));
+}
+async function submit(button, path, payload) {
+  button.disabled = true;
+  el("error").textContent = "";
+  try {
+    const job = await api(path, "POST", payload);
+    selected = job.id;
+    history.replaceState(null, "", `?job=${job.id}`);
+    show(job);
+    await refresh();
+  } catch (error) {
+    el("error").textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+el("workflow").addEventListener("change", () => {
+  const workflow = el("workflow").value;
+  el("goal-field").hidden = workflow === "qc";
+  el("goal").placeholder = workflow === "auto" ? "Compare treated and untreated cells in the public airway dataset" : "Enter an optional airway analysis goal";
+});
+el("start").addEventListener("click", () => {
+  const workflow = el("workflow").value;
+  const goal = el("goal").value.trim();
+  const payload = workflow === "auto" || (workflow === "airway" && goal) ? {workflow, goal} : {workflow};
+  submit(el("start"), "/api/jobs", payload);
+});
+api("/api/workflows").then((workflows) => {
+  for (const workflow of ["auto", "airway"]) {
+    if (!workflows.includes(workflow)) continue;
+    const option = node("option", workflowLabels[workflow]);
+    option.value = workflow;
+    el("workflow").append(option);
+  }
+}).catch((error) => { el("error").textContent = error.message; });
+async function poll() {
+  try { await refresh(); }
+  catch (error) { el("error").textContent = error.message; }
+  finally { setTimeout(poll, 2000); }
+}
+poll();
+</script>
+</body>
+</html>

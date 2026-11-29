@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+for tool in curl java perl python3 unzip; do
+    command -v "$tool" >/dev/null || { echo "Install $tool first." >&2; exit 1; }
+done
+python3 -c 'import sqlite3, sys; sys.exit(sys.version_info < (3, 11) or sqlite3.sqlite_version_info < (3, 35))' ||
+    { echo "Use Python 3.11 or newer with SQLite 3.35 or newer." >&2; exit 1; }
+
+runtime="$PWD/.tools/runtime"
+mkdir -p "$runtime"
+staging="$(mktemp -d "$runtime/install.XXXXXXXX")"
+trap 'rm -rf -- "$staging"' EXIT
+
+fetch() {
+    local url="$1" checksum="$2" destination="$3"
+    curl --fail --silent --show-error --location --retry 2 --max-time 150 "$url" -o "$destination"
+    python3 - "$checksum" "$destination" <<'PY'
+import hashlib
+import sys
+
+with open(sys.argv[2], "rb") as source:
+    actual = hashlib.file_digest(source, "sha256").hexdigest()
+if actual != sys.argv[1]:
+    raise SystemExit(f"SHA-256 verification failed for {sys.argv[2]}")
+PY
+}
+
+fetch https://github.com/nextflow-io/nextflow/releases/download/v26.10.4/nextflow-26.10.4-dist \
+    2cbda6e7fdbbb1e7a413973eff549653f566ba6bb7bdfbb58eb78d0f831fdec4 "$staging/nextflow"
+fetch https://www.bioinformatics.babraham.ac.uk/projects/fastqc/fastqc_v0.12.1.zip \
+    5f4dba8780231a25a6b8e11ab2c238601920c9704caa5458d9de559575d58aa7 "$staging/fastqc.zip"
+unzip -q "$staging/fastqc.zip" -d "$staging"
+chmod +x "$staging/nextflow" "$staging/FastQC/fastqc"
+
+python3 -m venv "$runtime/venv"
+"$runtime/venv/bin/python" -m pip install --require-hashes --only-binary=:all: -r requirements.txt
+mv -f "$staging/nextflow" "$runtime/nextflow"
+mkdir -p "$runtime/FastQC"
+cp -R "$staging/FastQC/." "$runtime/FastQC/"
+
+NXF_DISABLE_CHECK_LATEST=true "$runtime/nextflow" -version
+"$runtime/FastQC/fastqc" --version
+"$runtime/venv/bin/multiqc" --version

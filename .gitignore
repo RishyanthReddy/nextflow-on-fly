@@ -1,0 +1,12 @@
+.tools/
+.nextflow/
+.nextflow.log*
+fixtures/reads/
+results/
+trace*.tsv*
+work/
+
+.app-state/
+__pycache__/
+.env
+.env.*

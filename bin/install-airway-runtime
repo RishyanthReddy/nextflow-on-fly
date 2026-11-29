@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+if command -v mamba >/dev/null; then
+    manager=mamba
+else
+    manager=micromamba
+fi
+command -v "$manager" >/dev/null || { echo "Install mamba or micromamba first." >&2; exit 1; }
+
+install_environment() {
+    local prefix="$1"
+    shift
+    local operation=create
+    if [[ -d "$prefix/conda-meta" ]]; then
+        operation=install
+    fi
+    "$manager" "$operation" -y --prefix "$prefix" --override-channels \
+        --channel conda-forge --channel bioconda --strict-channel-priority "$@"
+}
+
+install_environment "$PWD/.tools/airway-salmon" 'salmon=1.10.3'
+install_environment "$PWD/.tools/airway-r" 'bioconductor-deseq2=1.50.2' 'bioconductor-tximport=1.38.2'
+"$PWD/.tools/airway-salmon/bin/salmon" --version
+"$PWD/.tools/airway-r/bin/Rscript" -e 'print(packageVersion("DESeq2")); print(packageVersion("tximport"))'
