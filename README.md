@@ -7,30 +7,18 @@ I built this so I could start a biology analysis, close my laptop, and go to bed
 ## How it works
 
 ```mermaid
-flowchart TD
-    Goal["Browser or CLI<br/>Start with a question"] --> Runner
+flowchart LR
+    User["Browser or CLI"] --> Runner["Fly Sprite<br/>Runner"]
+    Runner --> Nextflow["Nextflow<br/>Run or resume"] --> Report["Results + MultiQC"]
+    Report --> Box["Box"]
 
-    subgraph Sprite["Fly Sprite"]
-        Runner["Runner<br/>Save and check the plan"]
-        Check{"Required files present?"}
-        Workflow["Nextflow<br/>Run or resume from cache"]
-        Report["MultiQC + analysis outputs"]
-        Memory["SQLite<br/>Job state and verified fixes"]
-
-        Runner --> Check
-        Memory -->|"Prior lesson informs the plan"| Runner
-        Check -->|"Yes"| Workflow
-        Workflow --> Report
-        Report -->|"Save the confirmed outcome"| Memory
-    end
-
-    Runner <-->|"Plan and review"| HY4["HY4 Flash via SandBase"]
-    Check -->|"Known missing-file case"| Pinecone["Pinecone<br/>Find a similar incident"]
-    Pinecone --> Jev["TypeSafe Jev via SandBase<br/>Assess the earlier fix"]
-    Jev -->|"If supported, rebuild and check the file"| Check
-    Report --> Research["OpenResearch<br/>Find a paper for a QC warning"]
-    Report --> Export["Box<br/>Save the run files"]
-    Research -->|"Add the cited note"| Export
+    HY4["HY4 Flash<br/>via SandBase"] <-->|"Plan and review"| Runner
+    Memory["SQLite<br/>State and saved fixes"] <-->|"Read and save"| Runner
+    Runner -->|"Missing file"| Pinecone["Pinecone<br/>Find a prior case"]
+    Pinecone --> Jev["TypeSafe Jev<br/>Assess the fix"]
+    Jev -->|"Runner verifies and restores"| Nextflow
+    Report -->|"QC warning"| Research["OpenResearch"]
+    Research -->|"Add citation"| Box
 ```
 
 HY4 Flash chooses among the included workflows and reviews QC findings. Nextflow runs the analysis. The runner validates the model's decisions and only rebuilds the known airway sample sheet after Pinecone and Jev support the fix and the staged inputs pass verification. The saved lesson informs a later plan through the runner's SQLite state.
