@@ -6,6 +6,11 @@ I built this so I could start a biology analysis, close my laptop, and go to bed
 
 ## How it works
 
+[![Architecture diagram showing the public and authenticated clients, the Fly Sprite runner and storage, and external services](docs/architecture.png)](docs/architecture.png)
+
+<details>
+<summary>View the recovery flow as a Mermaid diagram</summary>
+
 ```mermaid
 flowchart TD
     Runner["Fly Sprite runner<br/>Start a job from the browser or CLI"]
@@ -18,6 +23,8 @@ flowchart TD
     Report -->|"Explain a warning"| Research["OpenResearch"]
     Report -->|"Save run files"| Box["Box"]
 ```
+
+</details>
 
 HY4 Flash chooses among the included workflows and reviews QC findings. Nextflow runs the analysis. The runner validates the model's decisions and only rebuilds the known airway sample sheet after Pinecone and Jev support the fix and the staged inputs pass verification. The saved lesson informs a later plan through the runner's SQLite state.
 
